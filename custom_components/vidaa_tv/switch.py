@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.switch import SwitchEntity
@@ -43,6 +44,10 @@ AUDIO_ONLY_KEY = "KEY_AUDIO"
 WAKE_KEY = "KEY_INFO"
 # Gap between the wake and the toggle, so the TV processes them in order.
 KEY_GAP = 0.6
+# How long the TV takes to finish blanking the panel after KEY_AUDIO. A wake
+# key that arrives sooner is swallowed and the panel stays off, so turn_off
+# waits until this long after the last KEY_AUDIO before sending it.
+AUDIO_SETTLE = 1.5
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -97,6 +102,9 @@ class VidaaTVAudioOnlySwitch(VidaaTVEntity, SwitchEntity, RestoreEntity):
         base = self._device_id or entry.entry_id
         self._attr_unique_id = f"{base}_audio_only"
         self._attr_is_on = False
+        # When KEY_AUDIO was last sent (monotonic clock), so a turn_off that
+        # follows straight after can wait for the panel to finish blanking.
+        self._last_audio_key = 0.0
 
     async def async_added_to_hass(self) -> None:
         """Restore the last known position (optimistic, see class docstring)."""
@@ -138,6 +146,7 @@ class VidaaTVAudioOnlySwitch(VidaaTVEntity, SwitchEntity, RestoreEntity):
         await self.coordinator.async_send_key(WAKE_KEY)
         await asyncio.sleep(KEY_GAP)
         await self.coordinator.async_send_key(AUDIO_ONLY_KEY)
+        self._last_audio_key = time.monotonic()
         self._attr_is_on = True
         self.async_write_ha_state()
 
@@ -158,6 +167,13 @@ class VidaaTVAudioOnlySwitch(VidaaTVEntity, SwitchEntity, RestoreEntity):
         if not self._attr_is_on:
             _LOGGER.debug("Audio only already off; not sending %s", WAKE_KEY)
             return
+        # A turn_off straight after a turn_on (presence dropping out and coming
+        # back within a second) would send the wake key while the TV is still
+        # blanking the panel; the TV ignores it and the panel stays off.
+        wait = AUDIO_SETTLE - (time.monotonic() - self._last_audio_key)
+        if wait > 0:
+            _LOGGER.debug("Audio only off: waiting %.2fs for the panel to blank", wait)
+            await asyncio.sleep(wait)
         _LOGGER.debug("Audio only off: %s", WAKE_KEY)
         await self.coordinator.async_send_key(WAKE_KEY)
         self._attr_is_on = False
