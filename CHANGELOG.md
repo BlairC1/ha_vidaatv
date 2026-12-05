@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 (Library/protocol changes are tracked separately in the [`pyvidaa`](https://github.com/warrenrees/pyvidaa) repository.)
 
+## [Unreleased]
+
+### Fixed
+
+- Audio only: turning it off straight after turning it on (for example when presence drops out
+  and comes back within a second) no longer leaves the panel blank. The wake key was sent while
+  the TV was still blanking the panel and was ignored, and because the switch then reported off,
+  later turn-offs sent nothing. Turn-off now waits until 1.5 s after the last `KEY_AUDIO` before
+  sending the wake key. No extra key presses are sent.
+
 ## [2.0.3]
 
 ### Fixed
