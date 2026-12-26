@@ -28,6 +28,7 @@ from .const import (
     PLATFORMS,
 )
 from .coordinator import VidaaTVDataUpdateCoordinator
+from .identity import async_repair_identity
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -66,6 +67,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: VidaaTVConfigEntry) -> bool:
     """Set up Hisense TV from a config entry."""
+    # Before anything reads device_id: entities and the device are keyed on it.
+    async_repair_identity(hass, entry)
+
     host = entry.data[CONF_HOST]
     port = entry.data.get(CONF_PORT, DEFAULT_PORT)
     mac = entry.data.get(CONF_MAC)

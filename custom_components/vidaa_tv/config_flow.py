@@ -31,6 +31,7 @@ from homeassistant.helpers.selector import (
 )
 
 from .coordinator import normalize_mac
+from .identity import device_id_from_info
 from .const import (
     DOMAIN,
     CONF_DEVICE_ID,
@@ -159,7 +160,8 @@ async def validate_connection(
             result["name"] = device_info.get("tv_name", DEFAULT_NAME)
             result["model"] = device_info.get("model_name")
             result["device_id"] = (
-                tv_info.get("deviceid")
+                device_id_from_info(device_info)
+                or (tv_info or {}).get("deviceid")
                 or device_info.get("wifi_mac")
                 or device_info.get("mac")
                 # `host` is the module-level function's parameter; this said
@@ -443,6 +445,7 @@ class VidaaTVConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._certfile = entry_data.get(CONF_CERTFILE)
         self._keyfile = entry_data.get(CONF_KEYFILE)
         self._device_id = entry_data.get(CONF_DEVICE_ID)
+        self._name = entry_data.get(CONF_NAME) or self._name
         self._mac = generate_random_mac()  # New MAC for new auth
         return await self.async_step_reauth_confirm()
 
@@ -508,7 +511,13 @@ class VidaaTVConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     self._pairing_tv = None
 
                     if device_info:
-                        self._device_id = device_info.get("network_type") or self._device_id
+                        # Never replace an ID we already have. A firmware
+                        # update can change what the TV reports here (a MAC
+                        # became "wlan"), and re-pairing after one then moved
+                        # this TV onto another TV's entities.
+                        self._device_id = self._device_id or device_id_from_info(
+                            device_info
+                        )
                         self._model = device_info.get("model_name") or self._model
                         self._sw_version = device_info.get("tv_version") or self._sw_version
                         if device_info.get("tv_name"):
@@ -534,9 +543,15 @@ class VidaaTVConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
                     # Handle reauth - update existing entry
                     if self.source == config_entries.SOURCE_REAUTH:
+                        # Merge, so what the flow doesn't know (the learned
+                        # Wake-on-LAN MAC) or couldn't fetch (None) is kept.
                         return self.async_update_reload_and_abort(
                             self._get_reauth_entry(),
-                            data=new_data,
+                            data_updates={
+                                key: value
+                                for key, value in new_data.items()
+                                if value is not None
+                            },
                         )
 
                     # Set unique ID to prevent duplicates
